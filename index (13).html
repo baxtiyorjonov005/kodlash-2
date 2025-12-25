@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="./main.css">
+    <title>Document</title>
+</head>
+
+<body>
+
+</body>
+
+</html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>BCH [15,5] kodi (GF(2⁴))</title>
+    <style>
+        body {
+            font-family: Arial;
+            background: #048affed;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: auto;
+        }
+
+        h1 {
+            text-align: center
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(167, 249, 36, 0.1);
+        }
+
+        input,
+        button {
+            padding: 8px;
+            margin: 5px 0;
+            width: 300px;
+            font-size: 15px;
+        }
+
+        button {
+            background: #041fce;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #3e3b3b
+        }
+
+        pre {
+            background: #f4f6f8;
+            padding: 15px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <h1>BCH [15,5] kodi — GF(2⁴) <br>
+            Baxtiyorjonov Merojiddin
+            <br>
+        </h1>
+        <div class="card">
+            <h3>🔹 Kodlash</h3>
+            Axborot (5 bit):<br>
+            <input id="msg" value="11110"><br>
+            <button onclick="encode()">Kodlash</button>
+            <pre id="enc"></pre>
+        </div>
+
+        <div class="card">
+            <h3>🔹 Dekodlash</h3>
+            Qabul qilingan kod (15 bit):<br>
+            <input id="recv" value="101111011011000"><br>
+            <button onclick="decode()">Dekodlash</button>
+            <pre id="dec"></pre>
+        </div>
+
+        <script>
+            // ================= GF(2⁴) =================
+            const alpha = [1, 2, 4, 8, 3, 6, 12, 11, 5, 10, 7, 14, 15, 13, 9]; // α^0..α^14
+            function gfAdd(a, b) { return a ^ b; }
+            function gfMul(a, b) {
+                if (a === 0 || b === 0) return 0;
+                let idx = (alpha.indexOf(a) + alpha.indexOf(b)) % 15;
+                return alpha[idx];
+            }
+            function gfDiv(a, b) {
+                if (a === 0) return 0;
+                if (b === 0) throw "Division by zero";
+                let idx = (alpha.indexOf(a) - alpha.indexOf(b) + 15) % 15;
+                return alpha[idx];
+            }
+
+            // ================= Generator polynomial g(x) =================
+            // g(x)=1+x+x^2+x^4+x^5+x^8+x^10
+            const g = [1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1];
+
+            // ================= Polynomial division =================
+            function polyDiv(m, g) {
+                let r = m.slice();
+                for (let i = 0; i <= m.length - g.length; i++)
+                    if (r[i]) for (let j = 0; j < g.length; j++) r[i + j] ^= g[j];
+                return r.slice(m.length - g.length + 1);
+            }
+
+            // ================= Encoding =================
+            function encode() {
+                let m = document.getElementById("msg").value.split("").map(Number);
+                if (m.length !== 5) return alert("5 bit kiriting!");
+                // x^10 ga ko‘paytirish
+                let shifted = m.concat(Array(10).fill(0));
+                let r = polyDiv(shifted, g);
+                let c = m.concat(r);
+                document.getElementById("enc").innerText =
+                    `Axborot: ${m.join("")}\nKod: ${c.join("")}`;
+            }
+
+            // ================= Syndrome hisoblash =================
+            function syndrome(v) {
+                let S = [];
+                for (let i = 1; i <= 6; i++) {
+                    let s = 0;
+                    for (let j = 0; j < 15; j++) {
+                        if (v[j]) s = gfAdd(s, alpha[(i * (14 - j)) % 15]);
+                    }
+                    S.push(s);
+                }
+                return S;
+            }
+
+            // ================= Berlekamp-Massey Algorithm (t=3) =================
+            function berlekampMassey(S) {
+                let sigma = [1, 0, 0, 0]; // σ0..σ3
+                let B = [1, 0, 0, 0];
+                let L = 0;
+                let m = 1;
+                let b = 1;
+                for (let n = 0; n < 6; n++) {
+                    let d = S[n];
+                    for (let i = 1; i <= L; i++)
+                        d = gfAdd(d, gfMul(sigma[i], S[n - i]));
+                    if (d !== 0) {
+                        let T = sigma.slice();
+                        let coef = gfDiv(d, b);
+                        for (let i = m; i < 4; i++)
+                            sigma[i] = gfAdd(sigma[i], gfMul(coef, B[i - m]));
+                        if (2 * L <= n) {
+                            L = n + 1 - L;
+                            B = T.slice();
+                            b = d;
+                            m = 1;
+                        } else m++;
+                    } else m++;
+                }
+                return sigma;
+            }
+
+            // ================= Chien search =================
+            function chien(sigma) {
+                let errorPos = [];
+                for (let i = 0; i < 15; i++) {
+                    let x = alpha[i];
+                    let val = sigma[0];
+                    let xpow = x;
+                    for (let j = 1; j < 4; j++) {
+                        val = gfAdd(val, gfMul(sigma[j], xpow));
+                        xpow = gfMul(xpow, x);
+                    }
+                    if (val === 0) errorPos.push((15 - i) % 15);
+                }
+                return errorPos;
+            }
+
+            // ================= Decode =================
+            function decode() {
+                let v = document.getElementById("recv").value.split("").map(Number);
+                if (v.length !== 15) return alert("15 bit kiriting!");
+                let S = syndrome(v);
+                let out = "Sindromlar:\n";
+                S.forEach((x, i) => out += `S${i + 1} = ${x}\n`);
+                if (S.every(x => x === 0)) {
+                    out += "\nXato yo‘q.";
+                    document.getElementById("dec").innerText = out;
+                    return;
+                }
+
+                // σ(x) ni topish
+                let sigma = berlekampMassey(S);
+                out += "\nXato-lokator polinomi σ(x)=1";
+                for (let i = 1; i < 4; i++) out += ` + ${sigma[i]}x^${i}`;
+
+                // Xato pozitsiyalarini topish
+                let errorPos = chien(sigma);
+                errorPos.forEach(p => v[14 - p] ^= 1);
+
+                out += `\n\nXatolar soni: ${errorPos.length}`;
+                out += `\nXato pozitsiyalari: ${errorPos.join(", ")}`;
+                out += `\n\nTuzatilgan kod:\n${v.join("")}`;
+                document.getElementById("dec").innerText = out;
+            }
+        </script>
+</body>
+
+</html>
